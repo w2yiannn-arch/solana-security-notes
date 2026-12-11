@@ -15,10 +15,7 @@ link below was checked and live at the time of writing.
 - [Anchor Documentation](https://www.anchor-lang.com/docs) — the Anchor
   framework's documentation: account types, constraints, CPI, testing, and
   deployment.
-- [The Anchor Book](https://book.anchor-lang.com/) — a longer-form guide to
-  Anchor, covering program structure, account validation, and the
-  framework's security-relevant features in depth.
-- [Anchor on GitHub](https://github.com/coral-xyz/anchor) — the Anchor
+- [Anchor on GitHub](https://github.com/otter-sec/anchor) — the Anchor
   framework source code, examples, and release history. Reading how a
   constraint is implemented is often the fastest way to know exactly what
   it does and does not check.
@@ -49,7 +46,7 @@ link below was checked and live at the time of writing.
 ## How to read these alongside the notes
 
 Start with the Solana documentation for the account model, then the Anchor
-documentation and book for how validation is expressed in code. Work
+documentation for how validation is expressed in code. Work
 through Sealevel Attacks with the
 [checklist](docs/anchor-audit-checklist.md) open, and check each example
 against the corresponding catalog entry. Finish with the Neodyme posts for

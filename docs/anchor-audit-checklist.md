@@ -58,9 +58,11 @@ to confirm, with a short note on why it matters.
   initialization, stored on the account, and reused via `bump = account.bump`
   — a caller-supplied or non-canonical bump creates a second valid address
   for the same seeds.
-- [ ] Seed values come from validated state, not from instruction arguments
-  the caller controls — otherwise the caller chooses which account the
-  program treats as canonical.
+- [ ] Seed values are bound to validated state or to a signer/authority
+  the instruction has already proven — a seed taken from an argument is
+  fine when it is bound that way (for example, the authority's key), but
+  an unbound argument seed lets the caller choose which account the
+  program treats as canonical, or squat another user's namespace.
 - [ ] `create_program_address` results are compared against the passed
   account key wherever derivation is done manually — deriving an address
   and never comparing it proves nothing.
@@ -68,8 +70,13 @@ to confirm, with a short note on why it matters.
 ## Initialization and reinitialization
 
 - [ ] Accounts are created with `init` (not `init_if_needed`) unless there
-  is a specific, reviewed reason — `init_if_needed` lets an attacker re-run
-  initialization on a live account and overwrite its authority.
+  is a specific, reviewed reason — `init_if_needed` is dangerous when the
+  handler then writes authority or other fields unconditionally, because
+  re-running it on a live account can overwrite them; with a guard that
+  proves the account was fresh or already the caller's, it can be safe.
+  Note `init` itself can still initialize an existing empty,
+  system-owned account (including a pre-funded PDA); it fails on an
+  account that is already initialized.
 - [ ] Where `init_if_needed` is used, the handler proves the account was
   uninitialized or already belongs to the caller before writing authority
   fields.
@@ -77,13 +84,20 @@ to confirm, with a short note on why it matters.
   flags — a field left at its zero value may be a valid-looking default an
   attacker can exploit.
 - [ ] The payer, space, and rent handling in `init` are correct — too
-  little space truncates state; the wrong payer lets a third party create
-  (and thereby squat) an account a user was expected to create.
+  little space truncates state. The payer only funds rent; squatting is
+  a risk when the stored authority/owner is taken from whoever creates
+  (or pays for) the account, or the address is not bound to the intended
+  owner, so the first creator becomes the authority or blocks the real
+  owner's setup. A third party merely paying rent for an account whose
+  seeds and authority are bound to the intended owner is harmless.
 - [ ] An account cannot be initialized twice through a second instruction
   that lacks the `init` constraint but writes the same fields.
 - [ ] Account size calculations include the 8-byte discriminator and bound
   variable-length data (`Vec`, `String`) — unbounded growth breaks rent
-  assumptions and can make accounts impossible to close or resize.
+  assumptions. Closing does not depend on size, but growth does:
+  `realloc` can add at most 10,240 bytes per instruction and an account
+  caps at 10 MiB, so reaching a large size takes staged resizes and
+  rent top-ups, and growth past the cap is impossible.
 
 ## Account constraints and relationships
 
@@ -104,9 +118,10 @@ to confirm, with a short note on why it matters.
   entitled to, and closing is restricted to the right authority — a
   permissionless close is a griefing and fund-redirection vector.
 - [ ] Closed accounts cannot be revived within the same transaction —
-  Anchor's `close` zeroes the discriminator, but manual lamport draining
-  leaves data intact for a later instruction in the same transaction to
-  reuse.
+  modern Anchor's `close` drains the lamports, reassigns the account to
+  the System Program, and truncates its data to zero length
+  (`realloc(0)`), but manual lamport draining alone leaves the owner and
+  data intact for a later instruction in the same transaction to reuse.
 - [ ] `realloc` usage zeroes new space where required and re-checks rent —
   stale bytes in grown space can be read as meaningful state.
 
@@ -161,11 +176,19 @@ to confirm, with a short note on why it matters.
 
 - [ ] Amount, share, price, and fee math uses `checked_add`,
   `checked_sub`, `checked_mul`, and `checked_div` (or wider intermediates
-  with checked conversion back) — release builds wrap silently on
-  overflow unless overflow checks are enabled in the profile.
-- [ ] `overflow-checks` is enabled for release builds where the compute
-  cost is acceptable, as a second line of defense.
-- [ ] Rounding in conversions favors the protocol or is provably neutral —
+  with checked conversion back) — Rust release builds wrap silently on
+  overflow unless overflow checks are enabled in the profile. Anchor's
+  workspace template sets `overflow-checks = true` by default, but that
+  protection is gone if the key is removed, set to `false`, or the
+  project was not built from the template.
+- [ ] `overflow-checks = true` is present in the workspace root release
+  profile, as a second line of defense — since Anchor 0.30,
+  `anchor build` refuses to run when the key is missing, but
+  `overflow-checks = false` still builds, so verify the value, not just
+  the key's presence.
+- [ ] Rounding in conversions favors the protocol or is provably neutral,
+  with the direction chosen per operation (which side of the conversion
+  is fixed decides whether the computed side rounds up or down) —
   caller-favorable rounding, repeated, drains value one unit at a time.
 - [ ] Division by zero is impossible or handled — denominators derived from
   state (total shares, total liquidity) can be zero in edge states.

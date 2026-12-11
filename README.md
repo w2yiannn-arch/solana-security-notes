@@ -19,7 +19,7 @@ things, instruction by instruction.
 | Document | What it covers |
 | --- | --- |
 | [Audit Methodology](docs/audit-methodology.md) | A step-by-step approach to auditing a Solana program: scoping and threat modeling, mapping instructions and accounts, reviewing validation, CPI and PDA usage, arithmetic and state machines, testing, and reporting findings. |
-| [Anchor Audit Checklist](docs/anchor-audit-checklist.md) | A checkbox checklist for Anchor programs, organized by category: signer checks, owner checks, PDA seeds and bumps, initialization, account constraints, CPI, token accounts, arithmetic, sysvars, and deployment. |
+| [Anchor Audit Checklist](docs/anchor-audit-checklist.md) | A checkbox checklist for Anchor programs, organized by category: signer checks, owner checks, PDA seeds and bumps, initialization, account constraints, CPI, token accounts, arithmetic, sysvars, state machine and business logic, and deployment. |
 | [Vulnerability Catalog](docs/vulnerability-catalog.md) | The recurring Solana vulnerability classes — missing signer or owner checks, arbitrary CPI, PDA canonicalization, reinitialization, type cosplay, account confusion, integer issues, account closing and revival, sysvar spoofing, and more — each with impact, detection patterns, and Anchor mitigations. |
 | [References](references.md) | Public documentation and write-ups worth reading alongside these notes: official Solana and Anchor documentation, the Solana Cookbook, the Sealevel Attacks examples, and selected Neodyme blog posts. |
 

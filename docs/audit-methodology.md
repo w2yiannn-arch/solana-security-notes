@@ -26,10 +26,12 @@ Start by pinning down exactly what is being reviewed.
   the default assumption, not an edge case: anyone can submit any
   instruction with any account list.
 - **Write down the invariants.** For each asset, state what must always be
-  true: total shares equal total deposits, a vault can only pay its owner,
-  an escrow can only settle once, a config can only change under the admin
-  key. Invariants written down early become test cases and fuzzing
-  properties later.
+  true: total shares are backed by the vault's assets at the stated
+  exchange rate (in a yield-bearing vault, shares outstanding will not
+  equal total deposits once yield, losses, or fees accrue), a vault can
+  only pay its owner, an escrow can only settle once, a config can only
+  change under the admin key. Invariants written down early become test
+  cases and fuzzing properties later.
 - **Note the trust assumptions.** Which external programs, oracles, and keys
   does the design trust, and what happens if each one misbehaves or is
   compromised? A finding that depends on a trusted key being malicious is
@@ -126,16 +128,24 @@ program, so review it as a trust boundary.
 
 ## 5. Reviewing arithmetic and state machines
 
-- **Checked arithmetic everywhere value moves.** Release builds do not
-  panic on overflow unless overflow checks are enabled, so additions,
-  subtractions, multiplications, and casts on amounts, shares, and prices
-  need `checked_*` operations (or an explicit proof the values cannot
-  overflow) plus a decision about what error to return.
+- **Checked arithmetic everywhere value moves.** Rust release builds wrap
+  on overflow unless overflow checks are enabled. Anchor's workspace
+  template enables them (`overflow-checks = true`) by default, and since
+  Anchor 0.30 `anchor build` refuses to run when the key is missing —
+  but `overflow-checks = false` still builds, and non-template projects
+  may never have had the key, so check the workspace profile rather than
+  assuming. Either way, additions, subtractions, multiplications, and
+  casts on amounts, shares, and prices need `checked_*` operations (or
+  an explicit proof the values cannot overflow) plus a decision about
+  what error to return.
 - **Rounding direction is a security property.** In share/asset
   conversions, exchange rates, and fee calculations, rounding should favor
-  the protocol or be provably neutral. Rounding that favors the caller,
-  repeated many times, is a slow drain — especially with low-decimal,
-  high-value tokens.
+  the protocol or be provably neutral, with the direction chosen per
+  operation: which side of the conversion is fixed (assets in, shares
+  out, assets out, shares burned) decides whether the computed side
+  rounds up or down. Rounding that favors the caller, repeated many
+  times, is a slow drain — especially with low-decimal, high-value
+  tokens.
 - **Casts deserve the same scrutiny as arithmetic.** `as` casts truncate
   silently. Amounts moving between `u64`, `u128`, and signed types, and
   values derived from account data lengths, should use checked conversions.
