@@ -7,10 +7,13 @@ when reviewing a Solana program, written so that other builders and
 researchers can reuse them.
 
 Solana's programming model is unusual: programs are stateless, all state
-lives in accounts, and every account an instruction touches is supplied by
-the caller. That single fact explains most Solana-specific bugs. A program
-that trusts the accounts it is handed — without proving who signed, who owns
-each account, and how each address was derived — can usually be made to act
+lives in accounts, and every account a top-level instruction touches is
+supplied by the caller (accounts in a CPI are chosen by the calling
+program, and some sysvars can be read via `Sysvar::get()` without being
+passed at all). That single fact explains most Solana-specific bugs. A
+program that trusts the accounts it is handed — without proving who
+signed, who owns each account, and how each address was derived — can
+usually be made to act
 on attacker-controlled state. These notes are organized around proving those
 things, instruction by instruction.
 

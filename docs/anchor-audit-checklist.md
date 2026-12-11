@@ -41,7 +41,13 @@ to confirm, with a short note on why it matters.
   for them.
 - [ ] Deserialization cannot confuse two account types — distinct
   discriminators (or an explicit type tag checked after loading) prevent
-  type cosplay between similarly shaped structs.
+  type cosplay between similarly shaped structs. The default Anchor
+  discriminator is 8 bytes derived from the struct name, so same-named
+  structs and different instantiations of a generic struct share it;
+  since Anchor 0.31 it can be overridden (including to 1 byte), and
+  `Account<'info, TokenAccount>` / `Account<'info, Mint>` check no Anchor
+  discriminator at all — SPL token/mint accounts have none, so owner and
+  layout checks carry the weight there.
 
 ## PDA seeds and bumps
 
@@ -56,8 +62,9 @@ to confirm, with a short note on why it matters.
   address for different logical inputs.
 - [ ] The bump is canonical: derived with `find_program_address` at
   initialization, stored on the account, and reused via `bump = account.bump`
-  — a caller-supplied or non-canonical bump creates a second valid address
-  for the same seeds.
+  — a caller-supplied or non-canonical bump creates a second valid
+  address for the same seeds when that bump also lands off-curve (an
+  on-curve result is not a usable PDA at all).
 - [ ] Seed values are bound to validated state or to a signer/authority
   the instruction has already proven — a seed taken from an argument is
   fine when it is bound that way (for example, the authority's key), but
@@ -84,7 +91,9 @@ to confirm, with a short note on why it matters.
   flags — a field left at its zero value may be a valid-looking default an
   attacker can exploit.
 - [ ] The payer, space, and rent handling in `init` are correct — too
-  little space truncates state. The payer only funds rent; squatting is
+  little space does not silently truncate state; serialization on exit
+  fails and the instruction errors (and growth past the allocated size
+  is bricked until a `realloc`). The payer only funds rent; squatting is
   a risk when the stored authority/owner is taken from whoever creates
   (or pays for) the account, or the address is not bound to the intended
   owner, so the first creator becomes the authority or blocks the real
@@ -92,7 +101,9 @@ to confirm, with a short note on why it matters.
   seeds and authority are bound to the intended owner is harmless.
 - [ ] An account cannot be initialized twice through a second instruction
   that lacks the `init` constraint but writes the same fields.
-- [ ] Account size calculations include the 8-byte discriminator and bound
+- [ ] Account size calculations include the discriminator (8 bytes by
+  default; the actual length — for example 1 byte — when a custom
+  discriminator is set since Anchor 0.31) and bound
   variable-length data (`Vec`, `String`) — unbounded growth breaks rent
   assumptions. Closing does not depend on size, but growth does:
   `realloc` can add at most 10,240 bytes per instruction and an account
@@ -113,17 +124,31 @@ to confirm, with a short note on why it matters.
   trick can change.
 - [ ] The same account cannot be passed twice in two mutable roles unless
   the handler is written for it — the second role's write can overwrite the
-  first and double-count value.
+  first and double-count value. Since Anchor 1.0 this is blocked by
+  default for mutable account types that serialize on exit, with the
+  `dup` constraint as the explicit opt-in; before 1.0, and for unchecked
+  or `remaining_accounts` paths the guard does not cover, the check is
+  manual.
 - [ ] `close = destination` sends lamports to an account the closer is
   entitled to, and closing is restricted to the right authority — a
   permissionless close is a griefing and fund-redirection vector.
-- [ ] Closed accounts cannot be revived within the same transaction —
-  modern Anchor's `close` drains the lamports, reassigns the account to
-  the System Program, and truncates its data to zero length
-  (`realloc(0)`), but manual lamport draining alone leaves the owner and
-  data intact for a later instruction in the same transaction to reuse.
+- [ ] A closed account's old data cannot be revived within the same
+  transaction — modern Anchor's `close` drains the lamports, reassigns
+  the account to the System Program, and truncates its data to zero
+  length (`realloc(0)`), but manual lamport draining alone leaves the
+  owner and data intact for a later instruction in the same transaction
+  to reuse. Closing is not deletion of the address, though: the closed
+  PDA (system-owned, 0 lamports, 0 bytes) can be initialized again at
+  the same address with the same seeds and fresh state, so if a closed
+  receipt was the only record of a one-time fact such as a claim, the
+  user can claim again — keep one-time facts in a tombstone account
+  that is never closed.
 - [ ] `realloc` usage zeroes new space where required and re-checks rent —
-  stale bytes in grown space can be read as meaningful state.
+  ordinary growth is zero-initialized, so stale bytes are a risk
+  specifically when an account is shrunk and then grown again within
+  the same call, where the regrown space can expose the old bytes
+  unless `realloc::zero = true` (or manual zeroing) is used; regrown
+  bytes read as meaningful state are the bug.
 
 ## CPI
 
@@ -139,7 +164,14 @@ to confirm, with a short note on why it matters.
   from the pre-CPI copy — the callee may have changed balances or fields.
 - [ ] Value-moving CPIs follow checks-effects-interactions: state is
   updated (or marked settled) before the external call where re-entry or
-  repeated settlement is a concern.
+  repeated settlement is a concern. Note the serialization is deferred:
+  an `Account<'info, T>` mutation is only written back when the
+  instruction returns, so during the CPI the callee still sees the old
+  on-chain state unless the handler calls `exit()` (or serializes
+  manually) before the call — do that when the callee must observe the
+  new state. The runtime forbids indirect reentrancy (A→B→A fails with
+  `ReentrancyNotAllowed`) but allows direct self-recursion (A→A), so a
+  program that CPIs into itself must still be safe against re-entry.
 - [ ] CPI results and errors are propagated, not swallowed — continuing
   after a failed transfer while recording it as successful corrupts
   accounting.
@@ -179,8 +211,11 @@ to confirm, with a short note on why it matters.
   with checked conversion back) — Rust release builds wrap silently on
   overflow unless overflow checks are enabled in the profile. Anchor's
   workspace template sets `overflow-checks = true` by default, but that
-  protection is gone if the key is removed, set to `false`, or the
-  project was not built from the template.
+  protection is gone if the key is set to `false`, or removed and the
+  program is then built outside the `anchor build` guard (for example
+  with `cargo build-sbf` directly, or an older Anchor) — since Anchor
+  0.30, `anchor build` itself refuses to run when the key is missing,
+  so removal alone does not silently drop the protection.
 - [ ] `overflow-checks = true` is present in the workspace root release
   profile, as a second line of defense — since Anchor 0.30,
   `anchor build` refuses to run when the key is missing, but

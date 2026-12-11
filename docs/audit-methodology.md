@@ -76,8 +76,14 @@ take every account in turn and ask four questions:
    constraints answer this; a bare typed account does not.
 2. **Ownership and type** — is the account owned by the expected program,
    and does it hold the expected data type? Anchor's `Account<'info, T>`
-   checks the owner and the 8-byte discriminator; `UncheckedAccount` and
-   raw `AccountInfo` check neither, so every use needs a manual proof.
+   checks the owner and the discriminator — 8 bytes by default, but
+   overridable since Anchor 0.31 (including to 1 byte), and derived from
+   the struct name, so same-named structs and instantiations of a
+   generic struct share the default. Token and mint accounts
+   (`Account<'info, TokenAccount>`, `Account<'info, Mint>`) have no
+   Anchor discriminator to check; owner and SPL layout validation carry
+   that weight. `UncheckedAccount` and raw `AccountInfo` check neither
+   owner nor type, so every use needs a manual proof.
 3. **Authorization** — did the right key sign? A stored authority field
    compared against a passed-in key proves nothing without a `Signer`
    check; the caller can pass the real authority's public key without
@@ -93,8 +99,11 @@ that list needs the same four questions answered in handler code.
 
 Also check the negative space: accounts that should be writable but are not
 (a liveness issue), accounts that are writable but never need to be (a
-larger blast radius), and duplicate accounts passed in two roles at once,
-where the second write silently overwrites the first.
+larger blast radius), and duplicate accounts passed in two mutable roles
+at once, where the second write silently overwrites the first — Anchor
+1.0 blocks that by default for mutable types that serialize on exit
+(opt in with the `dup` constraint), but earlier versions and unchecked
+paths need the manual check.
 
 ## 4. Reviewing CPI and PDA usage
 
@@ -114,13 +123,22 @@ program, so review it as a trust boundary.
 - **Use canonical bumps.** The bump stored at initialization should be the
   canonical bump returned by `find_program_address`, and later instructions
   should reuse the stored bump rather than accepting a caller-supplied one.
-  A non-canonical bump derives a second, distinct address for the same
-  seeds, which breaks uniqueness assumptions.
+  A non-canonical bump that also lands off-curve derives a second valid,
+  distinct address for the same seeds, which breaks uniqueness
+  assumptions.
 - **Re-read state after CPI.** A callee can mutate accounts you passed to
   it. If the handler reads balances or state after a CPI, confirm it
   reloads the account instead of trusting the pre-CPI copy, and that the
   order of operations follows checks-effects-interactions where value
-  moves.
+  moves. Remember Anchor's deferred serialization: mutating an
+  `Account<'info, T>` only writes back when the instruction returns, so
+  a callee reads the old on-chain state during the CPI unless the
+  handler calls `exit()` (or serializes manually) first — updating a
+  field before the call is not, by itself, visible to the callee. The
+  runtime also shapes the reentrancy question: indirect reentrancy
+  (A→B→A) is rejected with `ReentrancyNotAllowed`, while direct
+  self-recursion (A→A) is allowed, so self-CPI paths still need
+  re-entry-safe state handling.
 - **Mind privilege propagation.** Signer and writable privileges propagate
   through CPI; the runtime prevents escalation, but it does not prevent a
   program from handing its own privileges to the wrong callee or the wrong
@@ -132,10 +150,11 @@ program, so review it as a trust boundary.
   on overflow unless overflow checks are enabled. Anchor's workspace
   template enables them (`overflow-checks = true`) by default, and since
   Anchor 0.30 `anchor build` refuses to run when the key is missing —
-  but `overflow-checks = false` still builds, and non-template projects
-  may never have had the key, so check the workspace profile rather than
-  assuming. Either way, additions, subtractions, multiplications, and
-  casts on amounts, shares, and prices need `checked_*` operations (or
+  but `overflow-checks = false` still builds, and a removed key only
+  drops the protection silently when the build bypasses that guard
+  (for example `cargo build-sbf` directly), so check the workspace
+  profile and the build path rather than assuming. Either way, additions,
+  subtractions, multiplications, and casts on amounts, shares, and prices need `checked_*` operations (or
   an explicit proof the values cannot overflow) plus a decision about
   what error to return.
 - **Rounding direction is a security property.** In share/asset
@@ -215,6 +234,7 @@ without re-deriving the auditor's reasoning.
 
 ## Closing note
 
-The through-line of this methodology is simple: on Solana, the caller
-chooses the accounts, so the program must prove everything it relies on.
+The through-line of this methodology is simple: on Solana, the top-level
+caller chooses the accounts, so the program must prove everything it
+relies on.
 Auditing is the systematic search for the one place where it does not.
