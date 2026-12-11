@@ -172,9 +172,12 @@ to confirm, with a short note on why it matters.
   new state. The runtime forbids indirect reentrancy (A→B→A fails with
   `ReentrancyNotAllowed`) but allows direct self-recursion (A→A), so a
   program that CPIs into itself must still be safe against re-entry.
-- [ ] CPI results and errors are propagated, not swallowed — continuing
-  after a failed transfer while recording it as successful corrupts
-  accounting.
+- [ ] CPI failure is atomic: if the callee returns an error, the whole
+  transaction fails and control never returns to the caller — there is
+  no try/catch. Still propagate the `Result` with `?` rather than
+  discarding it, so pre-invoke errors (e.g. account borrow failures)
+  cannot be silently ignored, and never record a transfer as done
+  before the CPI that performs it.
 - [ ] Return data from CPI, if used, is validated for length and content —
   it is produced by the callee and is only as trustworthy as the callee
   check that preceded it.
